@@ -8,14 +8,15 @@ import io
 import os
 import secrets
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from functools import wraps
 
 from dotenv import load_dotenv
 from flask import (Flask, abort, flash, g, jsonify, redirect, render_template,
                    request, send_file, session, url_for)
 from flask_sqlalchemy import SQLAlchemy
-from sqlalchemy import text
+from sqlalchemy import or_, text
+from sqlalchemy.orm import joinedload
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
@@ -28,6 +29,13 @@ MIME_TYPES = {"pdf": "application/pdf", "png": "image/png",
 # Dosyanın gerçekten uzantısının söylediği tür olup olmadığını ilk baytlardan kontrol ederiz.
 MAGIC_BYTES = {"pdf": [b"%PDF"], "png": [b"\x89PNG"],
                "jpg": [b"\xff\xd8\xff"], "jpeg": [b"\xff\xd8\xff"]}
+# Kayıtlar UTC tutulur, ekranda Türkiye saati (UTC+3) gösterilir.
+TURKEY_OFFSET = timedelta(hours=3)
+
+
+def turkish_upper(value):
+    """Python'da "i".upper() "I" verir; Türkçede "İ" olmalı."""
+    return value.replace("i", "İ").upper()
 
 
 def _database_url():
@@ -70,6 +78,9 @@ if STORAGE_BACKEND not in {"local", "db"}:
 if STORAGE_BACKEND == "local":
     os.makedirs(UPLOAD_DIR, exist_ok=True)
 
+# Stil dosyası değişince tarayıcılar önbellekteki eskisini kullanmasın.
+CSS_VERSION = int(os.path.getmtime(os.path.join(app.static_folder, "style.css")))
+
 db = SQLAlchemy(app)
 
 
@@ -81,9 +92,26 @@ class User(db.Model):
     password_hash = db.Column(db.String(255), nullable=False)
     created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
 
+    profile = db.relationship("Profile", uselist=False, back_populates="user")
+
     @property
     def is_admin(self):
         return self.username.lower() in ADMIN_USERNAMES
+
+    @property
+    def display_name(self):
+        return (self.profile.display_name if self.profile else "") or self.username
+
+
+class Profile(db.Model):
+    """Profil bilgileri ayrı tabloda: create_all() var olan tabloya sütun eklemez,
+    ama eksik tabloyu oluşturur. Böylece yayındaki veriler etkilenmez."""
+    __tablename__ = "profiles"
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), primary_key=True)
+    display_name = db.Column(db.String(60), nullable=False, default="")
+    department = db.Column(db.String(80), nullable=False, default="")
+    bio = db.Column(db.String(280), nullable=False, default="")
+    user = db.relationship("User", back_populates="profile")
 
 
 class Note(db.Model):
@@ -155,7 +183,7 @@ def load_user_and_check_csrf():
 @app.context_processor
 def inject_globals():
     return {"csrf_token": session.get("csrf", ""), "env_label": ENV_LABEL,
-            "storage_backend": STORAGE_BACKEND}
+            "storage_backend": STORAGE_BACKEND, "css_version": CSS_VERSION}
 
 
 def login_required(view):
@@ -168,16 +196,35 @@ def login_required(view):
     return wrapper
 
 
+def can_edit(note):
+    return g.user is not None and (note.uploader_id == g.user.id or g.user.is_admin)
+
+
+def note_field_error(title, course):
+    if not title or len(title) > 120:
+        return "Başlık 1-120 karakter olmalı."
+    if not course or len(course) > 60:
+        return "Ders 1-60 karakter olmalı."
+    return None
+
+
 # ---------------------------------------------------------------- Sayfalar
 @app.route("/")
 def index():
     course = request.args.get("ders", "").strip()
-    query = Note.query.order_by(Note.created_at.desc())
+    search = request.args.get("q", "").strip()[:100]
+    query = Note.query.options(joinedload(Note.uploader).joinedload(User.profile)) \
+        .order_by(Note.created_at.desc())
     if course:
         query = query.filter(Note.course == course)
+    if search:
+        query = query.filter(or_(Note.title.icontains(search, autoescape=True),
+                                 Note.course.contains(turkish_upper(search), autoescape=True)))
     notes = query.all()
     courses = [c for (c,) in db.session.query(Note.course).distinct().order_by(Note.course)]
-    return render_template("index.html", notes=notes, courses=courses, selected=course)
+    stats = {"notes": Note.query.count(), "courses": len(courses), "users": User.query.count()}
+    return render_template("index.html", notes=notes, courses=courses, selected=course,
+                           search=search, stats=stats, can_edit=can_edit)
 
 
 @app.route("/kayit", methods=["GET", "POST"])
@@ -232,12 +279,11 @@ def logout():
 def upload():
     if request.method == "POST":
         title = request.form.get("title", "").strip()
-        course = request.form.get("course", "").strip().upper()
+        course = turkish_upper(request.form.get("course", "").strip())
         file = request.files.get("file")
-        if not title or len(title) > 120:
-            flash("Başlık 1-120 karakter olmalı.", "error")
-        elif not course or len(course) > 60:
-            flash("Ders kodu 1-60 karakter olmalı.", "error")
+        error = note_field_error(title, course)
+        if error:
+            flash(error, "error")
         elif not file or not file.filename:
             flash("Bir dosya seçin.", "error")
         else:
@@ -266,11 +312,72 @@ def download(note_id):
                      as_attachment=True, download_name=note.original_name)
 
 
+@app.route("/not/<int:note_id>/duzenle", methods=["GET", "POST"])
+@login_required
+def edit(note_id):
+    note = db.get_or_404(Note, note_id)
+    if not can_edit(note):
+        abort(403)
+    title, course = note.title, note.course
+    if request.method == "POST":
+        title = request.form.get("title", "").strip()
+        course = turkish_upper(request.form.get("course", "").strip())
+        error = note_field_error(title, course)
+        if error:
+            flash(error, "error")
+        else:
+            note.title, note.course = title, course
+            db.session.commit()
+            flash("Not güncellendi.", "success")
+            return redirect(url_for("index"))
+    return render_template("edit.html", note=note, title=title, course=course)
+
+
+@app.route("/profil", methods=["GET", "POST"])
+@login_required
+def profile():
+    current = g.user.profile
+    form = {k: getattr(current, k) if current else "" for k in ("display_name", "department", "bio")}
+    if request.method == "POST":
+        form = {k: request.form.get(k, "").strip() for k in form}
+        if len(form["display_name"]) > 60 or len(form["department"]) > 80 or len(form["bio"]) > 280:
+            flash("Ad en fazla 60, bölüm 80, hakkında 280 karakter olabilir.", "error")
+        else:
+            if current is None:
+                current = Profile(user_id=g.user.id)
+                db.session.add(current)
+            for key, value in form.items():
+                setattr(current, key, value)
+            db.session.commit()
+            flash("Profil güncellendi.", "success")
+            return redirect(url_for("profile"))
+    notes = Note.query.filter_by(uploader_id=g.user.id).order_by(Note.created_at.desc()).all()
+    return render_template("profile.html", form=form, notes=notes,
+                           total_size=sum(n.size_bytes for n in notes))
+
+
+@app.route("/profil/sifre", methods=["POST"])
+@login_required
+def change_password():
+    new = request.form.get("new_password", "")
+    if not check_password_hash(g.user.password_hash, request.form.get("current_password", "")):
+        flash("Mevcut şifre hatalı.", "error")
+    elif len(new) < 6:
+        flash("Yeni şifre en az 6 karakter olmalı.", "error")
+    elif new != request.form.get("new_password_again", ""):
+        flash("Yeni şifreler birbirini tutmuyor.", "error")
+    else:
+        g.user.password_hash = generate_password_hash(new)
+        db.session.commit()
+        flash("Şifre değiştirildi.", "success")
+    return redirect(url_for("profile"))
+
+
 @app.route("/not/<int:note_id>/sil", methods=["POST"])
 @login_required
 def delete(note_id):
     note = db.get_or_404(Note, note_id)
-    if note.uploader_id != g.user.id and not g.user.is_admin:
+    if not can_edit(note):
         abort(403)
     delete_file(note)
     db.session.delete(note)
@@ -302,6 +409,16 @@ def too_large(_):
     return redirect(url_for("upload"))
 
 
+@app.errorhandler(400)
+@app.errorhandler(403)
+@app.errorhandler(404)
+def error_page(err):
+    messages = {400: "İstek geçersiz. Sayfayı yenileyip tekrar deneyin.",
+                403: "Bu işlem için yetkiniz yok.",
+                404: "Aradığınız sayfa veya dosya bulunamadı."}
+    return render_template("error.html", code=err.code, message=messages[err.code]), err.code
+
+
 @app.template_filter("size")
 def human_size(n):
     return f"{n / 1024:.0f} KB" if n < 1024 * 1024 else f"{n / 1024 / 1024:.1f} MB"
@@ -309,7 +426,7 @@ def human_size(n):
 
 @app.template_filter("date")
 def human_date(d):
-    return d.strftime("%d.%m.%Y %H:%M") if d else ""
+    return (d + TURKEY_OFFSET).strftime("%d.%m.%Y %H:%M") if d else ""
 
 
 if __name__ == "__main__":

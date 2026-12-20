@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Profilim – Ders Notu Panosu{% endblock %}
+{% block content %}
+<section class="profile-head">
+  <span class="avatar big">{{ g.user.display_name[0] }}</span>
+  <div>
+    <h1>{{ g.user.display_name }}</h1>
+    <p>@{{ g.user.username }}{% if g.user.profile and g.user.profile.department %}, {{ g.user.profile.department }}{% endif %}{% if g.user.is_admin %} <span class="role">Yönetici</span>{% endif %}</p>
+    {% if g.user.profile and g.user.profile.bio %}<p class="bio">{{ g.user.profile.bio }}</p>{% endif %}
+  </div>
+</section>
+
+<div class="columns">
+  <form method="post" class="panel">
+    <h2>Profil bilgileri</h2>
+    <input type="hidden" name="csrf" value="{{ csrf_token }}">
+    <label>Ad soyad <input name="display_name" maxlength="60" autocomplete="name" value="{{ form.display_name }}"></label>
+    <label>Bölüm <input name="department" maxlength="80" placeholder="Yazılım Mühendisliği" value="{{ form.department }}"></label>
+    <label>Hakkında <textarea name="bio" maxlength="280" rows="3">{{ form.bio }}</textarea></label>
+    <p class="hint">Ad soyad, yüklediğin notların yanında herkese görünür.</p>
+    <button class="btn">Profili kaydet</button>
+  </form>
+
+  <form method="post" action="{{ url_for('change_password') }}" class="panel">
+    <h2>Şifre değiştir</h2>
+    <input type="hidden" name="csrf" value="{{ csrf_token }}">
+    <label>Mevcut şifre <input type="password" name="current_password" required autocomplete="current-password"></label>
+    <label>Yeni şifre <input type="password" name="new_password" required minlength="6" autocomplete="new-password"></label>
+    <label>Yeni şifre (tekrar) <input type="password" name="new_password_again" required minlength="6" autocomplete="new-password"></label>
+    <button class="btn">Şifreyi değiştir</button>
+  </form>
+</div>
+
+<section class="mine">
+  <h2>Yüklediğim notlar</h2>
+  <p class="hint">{{ notes|length }} not, toplam {{ total_size|size }}</p>
+  {% if notes %}
+  <ul class="notes">
+    {% for n in notes %}
+    <li>
+      <span class="type {{ 'pdf' if n.extension == 'pdf' else 'img' }}">{{ n.extension }}</span>
+      <div class="info"><h3>{{ n.title }}</h3><p><span class="course">{{ n.course }}</span> <span>{{ n.created_at|date }}</span></p></div>
+      <div class="actions"><a href="{{ url_for('edit', note_id=n.id) }}">Düzenle</a></div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+{% endblock %}

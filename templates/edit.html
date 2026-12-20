@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Notu düzenle – Ders Notu Panosu{% endblock %}
+{% block content %}
+<form method="post" class="panel narrow">
+  <h1>Notu düzenle</h1>
+  <input type="hidden" name="csrf" value="{{ csrf_token }}">
+  <label>Ders <input name="course" required maxlength="60" value="{{ course }}"></label>
+  <label>Başlık <input name="title" required maxlength="120" value="{{ title }}"></label>
+  <p class="hint">Dosya: {{ note.original_name }} ({{ note.size_bytes|size }}). Dosyayı değiştirmek için notu silip yeniden yükle.</p>
+  <button class="btn">Değişiklikleri kaydet</button>
+  <a href="{{ url_for('index') }}">Vazgeç</a>
+</form>
+{% endblock %}

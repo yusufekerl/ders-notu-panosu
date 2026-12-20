@@ -1,0 +1,5 @@
+{% extends "base.html" %}
+{% block title %}Hata {{ code }} – Ders Notu Panosu{% endblock %}
+{% block content %}
+<div class="empty"><h1>{{ message }}</h1><p><a href="{{ url_for('index') }}">Notlara dön</a></p></div>
+{% endblock %}

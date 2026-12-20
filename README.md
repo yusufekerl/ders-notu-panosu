@@ -59,7 +59,8 @@ curl http://<adres>/health
 ## Güvenlik önlemleri
 
 - Kayıt için davet kodu gerekir. Yükleme ve silme yalnızca giriş yapmış kullanıcılara açıktır.
-- Kullanıcı yalnızca kendi notunu silebilir. `ADMIN_USERNAMES` listesindekiler her notu silebilir.
+- Kullanıcı yalnızca kendi notunu düzenleyip silebilir. `ADMIN_USERNAMES` listesindekiler her notu düzenleyip silebilir.
+- Şifre değiştirmek için mevcut şifre istenir.
 - Yalnızca PDF, PNG ve JPG kabul edilir. Uzantı ve dosyanın ilk baytları birlikte kontrol edilir. Boyut sınırı 5 MB'dir.
 - Dosyalar her zaman indirme olarak sunulur, tarayıcıda çalıştırılmaz.
 - Tüm formlarda CSRF anahtarı vardır. Şifreler hash'lenerek saklanır.
