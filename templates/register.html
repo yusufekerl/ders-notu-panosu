@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Kayıt – Ders Notu Panosu{% endblock %}
+{% block content %}
+<form method="post" class="card">
+  <h1>Kayıt ol</h1>
+  <input type="hidden" name="csrf" value="{{ csrf_token }}">
+  <label>Davet kodu <input name="invite" required autocomplete="off"></label>
+  <label>Kullanıcı adı <input name="username" required minlength="3" maxlength="40" autocomplete="username" value="{{ request.form.get('username', '') }}"></label>
+  <label>Şifre <input name="password" type="password" required minlength="6" autocomplete="new-password"></label>
+  <button class="btn">Kayıt ol</button>
+  <p class="muted">Davet kodunu ders sorumlusundan alabilirsin.</p>
+</form>
+{% endblock %}

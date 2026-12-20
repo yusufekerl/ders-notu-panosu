@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="toolbar">
+  <h1>Notlar</h1>
+  {% if courses %}
+  <form method="get" class="inline">
+    <select name="ders" onchange="this.form.submit()">
+      <option value="">Tüm dersler</option>
+      {% for c in courses %}<option value="{{ c }}" {% if c == selected %}selected{% endif %}>{{ c }}</option>{% endfor %}
+    </select>
+    <noscript><button>Süz</button></noscript>
+  </form>
+  {% endif %}
+</section>
+
+{% if notes %}
+<table>
+  <thead><tr><th>Ders</th><th>Başlık</th><th>Yükleyen</th><th>Tarih</th><th>Boyut</th><th></th></tr></thead>
+  <tbody>
+  {% for n in notes %}
+    <tr>
+      <td><a class="tag" href="{{ url_for('index', ders=n.course) }}">{{ n.course }}</a></td>
+      <td>{{ n.title }} <span class="muted">.{{ n.extension }}</span></td>
+      <td>{{ n.uploader.username }}</td>
+      <td class="muted">{{ n.created_at|date }}</td>
+      <td class="muted">{{ n.size_bytes|size }}</td>
+      <td class="actions">
+        <a class="btn small" href="{{ url_for('download', note_id=n.id) }}">İndir</a>
+        {% if g.user and (g.user.id == n.uploader_id or g.user.is_admin) %}
+        <form method="post" action="{{ url_for('delete', note_id=n.id) }}" class="inline"
+              onsubmit="return confirm('Bu not silinsin mi?')">
+          <input type="hidden" name="csrf" value="{{ csrf_token }}">
+          <button class="link danger">Sil</button>
+        </form>
+        {% endif %}
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="empty">Henüz not yok. {% if g.user %}<a href="{{ url_for('upload') }}">İlk notu sen yükle.</a>{% else %}Not yüklemek için <a href="{{ url_for('login') }}">giriş yap</a>.{% endif %}</p>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Giriş – Ders Notu Panosu{% endblock %}
+{% block content %}
+<form method="post" class="card">
+  <h1>Giriş yap</h1>
+  <input type="hidden" name="csrf" value="{{ csrf_token }}">
+  <label>Kullanıcı adı <input name="username" required autofocus autocomplete="username"></label>
+  <label>Şifre <input name="password" type="password" required autocomplete="current-password"></label>
+  <button class="btn">Giriş</button>
+  <p class="muted">Hesabın yok mu? <a href="{{ url_for('register') }}">Davet koduyla kayıt ol</a>.</p>
+</form>
+{% endblock %}
