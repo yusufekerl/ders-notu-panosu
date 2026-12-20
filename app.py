@@ -31,10 +31,12 @@ MAGIC_BYTES = {"pdf": [b"%PDF"], "png": [b"\x89PNG"],
 
 
 def _database_url():
-    url = os.environ.get("DATABASE_URL", "sqlite:///local.db")
-    # Bazı sağlayıcılar eski "postgres://" şemasını verir; SQLAlchemy bunu kabul etmez.
-    if url.startswith("postgres://"):
-        url = "postgresql://" + url[len("postgres://"):]
+    url = os.environ.get("DATABASE_URL") or "sqlite:///local.db"
+    # Sürücüyü açıkça psycopg2 olarak belirtiriz: SQLAlchemy 2.1'de "postgresql://"
+    # varsayılan olarak psycopg (v3) arar. Eski "postgres://" şeması da burada düzelir.
+    for prefix in ("postgres://", "postgresql://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg2://" + url[len(prefix):]
     return url
 
 
@@ -102,6 +104,8 @@ class Note(db.Model):
 
 with app.app_context():
     db.create_all()
+    # Gunicorn --preload ile ana süreçte açılan bağlantılar işçilere paylaşılmasın.
+    db.engine.dispose()
 
 
 # ---------------------------------------------------------------- Depolama
